@@ -115,7 +115,7 @@ public static class VirtualAudioDetector
         {
             statusProgress?.Report(L10n.Text("正在下载 VB-Cable 官方驱动包…", "Downloading official VB-Cable driver pack…"));
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("vRemoter/1.4.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("vRemoter/1.5.0");
             using var resp = await http.GetAsync(VbCablePackUrl, HttpCompletionOption.ResponseHeadersRead, ct);
             resp.EnsureSuccessStatusCode();
 

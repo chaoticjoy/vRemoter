@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '[0-9]*.[0-9]*'
   workflow_dispatch:
     inputs:
       platforms:
@@ -42,12 +43,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION=$(tr -d '[:space:]' < VERSION)
+          FILE_VERSION=$(tr -d '[:space:]' < VERSION)
           if [[ -n "${{ github.event.inputs.tag }}" ]]; then
             TAG="${{ github.event.inputs.tag }}"
+            VERSION="${TAG#[vV]}"
           elif [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
             TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#[vV]}"
           else
+            VERSION="$FILE_VERSION"
             TAG="v${VERSION}"
           fi
 
@@ -104,6 +108,11 @@ jobs:
         run: |
           VERSION="${{ needs.resolve-meta.outputs.version }}"
           TAG="${{ needs.resolve-meta.outputs.tag }}"
+          BUNDLE_VERSION=$(echo "$VERSION" | sed -E 's/[^0-9]//g')
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" Packaging/Info.plist
+          if [[ -n "$BUNDLE_VERSION" ]]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUNDLE_VERSION}" Packaging/Info.plist
+          fi
           export VREMOTER_DRIVER="/tmp/upstream-expanded/Payload/Library/Audio/Plug-Ins/HAL/vRemoteDriver.driver"
           Scripts/build-pkg.sh
           Scripts/build-dmg.sh
@@ -210,7 +219,7 @@ jobs:
               "- 首次使用需在主界面引导中一键安装 WHQL 签名虚拟声卡 **VB-Cable**。"
           )
 
-          if mac_built and win_built and "## 安装说明" not in existing:
+          if mac_built and win_built:
               header = (
                   "## 安装说明\n\n"
                   f"{mac_section}\n\n"
@@ -221,7 +230,13 @@ jobs:
                   f"- `vRemoter-Xiaozu-{ver}-Windows-x64-Setup.exe`: `{exe_sha}`\n"
                   f"- `vRemoter-Xiaozu-{ver}-Windows-x64-Portable.zip`: `{zip_sha}`"
               )
-              print(header + ("\n\n" + existing if existing else ""))
+              rest = re.sub(
+                  r"^## 安装说明\b[\s\S]*?(?=\n## (?!安装说明)|\Z)",
+                  "",
+                  existing,
+                  count=1,
+              ).strip()
+              print(header + ("\n\n" + rest if rest else ""))
           elif existing:
               body = existing
               if "## 安装说明" not in body:
@@ -233,27 +248,42 @@ jobs:
                   sections.append("### SHA-256")
                   body = "\n".join(sections) + "\n\n" + body
               if win_built:
-                  if "### Windows 10 / 11 (x64)" not in body:
-                      if "### SHA-256" in body:
-                          body = body.replace("### SHA-256", win_section + "\n\n### SHA-256", 1)
-                      else:
-                          body = body + "\n\n" + win_section
-                  for fname, sha in [
-                      (f"vRemoter-Xiaozu-{ver}-Windows-x64-Setup.exe", exe_sha),
-                      (f"vRemoter-Xiaozu-{ver}-Windows-x64-Portable.zip", zip_sha),
+                  if "### Windows 10 / 11 (x64)" in body:
+                      body = re.sub(
+                          r"### Windows 10 / 11 \(x64\)[\s\S]*?(?=\n### |\n## |\Z)",
+                          win_section,
+                          body,
+                          count=1,
+                      )
+                  elif "### SHA-256" in body:
+                      body = body.replace("### SHA-256", win_section + "\n\n### SHA-256", 1)
+                  else:
+                      body = body + "\n\n" + win_section
+                  for suffix, sha in [
+                      ("Windows-x64-Setup.exe", exe_sha),
+                      ("Windows-x64-Portable.zip", zip_sha),
                   ]:
-                      pattern = rf"^- `{re.escape(fname)}`: `[^`]*`$"
+                      fname = f"vRemoter-Xiaozu-{ver}-{suffix}"
+                      pattern = rf"^- `vRemoter-Xiaozu-[^`]+-{re.escape(suffix)}`: `[^`]*`$"
                       line = f"- `{fname}`: `{sha}`"
                       if re.search(pattern, body, flags=re.M):
                           body = re.sub(pattern, line, body, flags=re.M)
                       else:
                           body = body.rstrip() + "\n" + line
               if mac_built:
-                  for fname, sha in [
-                      (f"vRemoter-Xiaozu-{ver}-AppleSilicon.pkg", pkg_sha),
-                      (f"vRemoter-Xiaozu-{ver}-AppleSilicon.dmg", dmg_sha),
+                  if "### macOS (Apple Silicon)" in body:
+                      body = re.sub(
+                          r"### macOS \(Apple Silicon\)[\s\S]*?(?=\n### |\n## |\Z)",
+                          mac_section,
+                          body,
+                          count=1,
+                      )
+                  for suffix, sha in [
+                      ("AppleSilicon.pkg", pkg_sha),
+                      ("AppleSilicon.dmg", dmg_sha),
                   ]:
-                      pattern = rf"^- `{re.escape(fname)}`: `[^`]*`$"
+                      fname = f"vRemoter-Xiaozu-{ver}-{suffix}"
+                      pattern = rf"^- `vRemoter-Xiaozu-[^`]+-{re.escape(suffix)}`: `[^`]*`$"
                       line = f"- `{fname}`: `{sha}`"
                       if re.search(pattern, body, flags=re.M):
                           body = re.sub(pattern, line, body, flags=re.M)

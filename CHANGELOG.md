@@ -1,5 +1,15 @@
 # 更新日志
 
+## v1.5.0 · 2026-12-14
+
+### 改进与修复
+
+- **双平台按需启停音频链路（允许系统正常休眠）**：
+  - **macOS**：`vRemoteDr 2ch` CoreAudio 输出 IOProc 与内置麦克风 `AVCaptureSession` 改为仅在语音会话激活时启动、结束后暂停，避免空闲状态下 `coreaudiod` 长期持有 `PreventUserIdleSystemSleep` 导致 Mac 无法自动休眠。
+  - **Windows**：`WasapiAudioPipe` 的 `WasapiOut` 虚拟声卡输出流与 `WasapiCapture` 物理麦克风采集改为仅在语音会话激活时运行，空闲时停止并释放音频流。
+- **Windows 快捷键录制兼容性修复**：避免中文输入法激活状态下拦截到 `0xE5`（`VK_PROCESSKEY`）干扰自定义按键录制。
+- **版本发布与命名统一**：统一版本名称为「vRemoter 小卒优化版」，并修复 Release 工作流按标签自动同步版本号与打包输出的问题。
+
 ## v1.4.0 · 2026-11-22
 
 > 从本版本起，vRemoter 小卒优化版正式成为 **macOS + Windows 双平台项目**：保留完整 macOS（Apple Silicon，macOS 12+）支持的同时，新增对 **Windows 10（1809 / Build 17763+）与 Windows 11（x64）** 的原生桌面端适配。
