@@ -59,7 +59,7 @@ public sealed class AppStorage : IKeyValueSettingsStore
 
     public bool LoggingEnabled
     {
-        get => GetBool(LoggingEnabledKey, true);
+        get => GetBool(LoggingEnabledKey, false);
         set => SetBool(LoggingEnabledKey, value);
     }
 

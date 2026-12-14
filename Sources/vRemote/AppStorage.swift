@@ -34,6 +34,7 @@ enum AppStorage {
     /// key, key mappings and the rest.
     private static let legacyDomain = "local.simaqingfeng.vRemote" as CFString
     private static let legacyImportKey = "vRemoter.importedLegacySettings"
+    private static let migratedDefaultLoggingOffKey = "vRemoter.migratedDefaultLoggingOff"
 
     static func importLegacySettings() {
         let defaults = UserDefaults.standard
@@ -67,6 +68,10 @@ enum AppStorage {
             remoteInputEnabledKey: true,
             inputTriggerKeyKey: InputTriggerKey.leftOption.rawValue,
         ])
+        if !UserDefaults.standard.bool(forKey: migratedDefaultLoggingOffKey) {
+            UserDefaults.standard.set(true, forKey: migratedDefaultLoggingOffKey)
+            UserDefaults.standard.set(false, forKey: loggingEnabledKey)
+        }
         ensureDirectory(logsDirectory)
         ensureDirectory(applicationSupportDirectory)
         ensureDirectory(recordingsDirectory)
