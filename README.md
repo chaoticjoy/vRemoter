@@ -4,7 +4,7 @@
 
 本项目基于 [ccc333cn/vRemoter](https://github.com/ccc333cn/vRemoter)（原自 [VincentKingHsu/vRemoter](https://github.com/VincentKingHsu/vRemoter)，MIT 协议）继续独立维护。
 
-当前版本：`1.5.0`
+当前版本：`1.5.1`
 
 ## 核心特性（相对上游 v1.3.2）
 

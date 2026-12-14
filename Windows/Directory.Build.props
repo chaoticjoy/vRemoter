@@ -7,7 +7,7 @@
     <Deterministic>true</Deterministic>
     <RepoVersionFile>$(MSBuildThisFileDirectory)..\VERSION</RepoVersionFile>
     <Version Condition="'$(Version)' == '' and Exists('$(RepoVersionFile)')">$([System.IO.File]::ReadAllText('$(RepoVersionFile)').Trim())</Version>
-    <Version Condition="'$(Version)' == ''">1.5.0</Version>
+    <Version Condition="'$(Version)' == ''">1.5.1</Version>
     <AssemblyVersion>$([System.Text.RegularExpressions.Regex]::Replace('$(Version)', '-.*', '')).0</AssemblyVersion>
     <FileVersion>$(AssemblyVersion)</FileVersion>
     <Product>vRemoter 小卒优化版</Product>
