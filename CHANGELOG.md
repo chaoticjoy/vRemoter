@@ -4,9 +4,9 @@
 
 ### 改进与修复
 
-- **双平台按需启停音频链路（允许系统正常休眠）**：
-  - **macOS**：`vRemoteDr 2ch` CoreAudio 输出 IOProc 与内置麦克风 `AVCaptureSession` 改为仅在语音会话激活时启动、结束后暂停，避免空闲状态下 `coreaudiod` 长期持有 `PreventUserIdleSystemSleep` 导致 Mac 无法自动休眠。
-  - **Windows**：`WasapiAudioPipe` 的 `WasapiOut` 虚拟声卡输出流与 `WasapiCapture` 物理麦克风采集改为仅在语音会话激活时运行，空闲时停止并释放音频流。
+- **双平台按需启停音频链路与休眠期蓝牙静默**：
+  - **macOS**：`vRemoteDr 2ch` CoreAudio 输出 IOProc 与内置麦克风 `AVCaptureSession` 改为仅在语音会话激活时启动、结束后暂停，避免空闲状态下 `coreaudiod` 长期持有 `PreventUserIdleSystemSleep` 导致 Mac 无法自动休眠；同时在 `BLEBridge` 监听 `willSleepNotification` / `didWakeNotification`，系统进入休眠时停止扫描、释放连接并屏蔽 DarkWake 期间的重连。
+  - **Windows**：`WasapiAudioPipe` 的 `WasapiOut` 虚拟声卡输出流与 `WasapiCapture` 物理麦克风采集改为仅在语音会话激活时运行，空闲时停止并释放音频流；同时新增 `SystemPowerMonitor`（监听 `WM_POWERBROADCAST`），在系统挂起（`PBT_APMSUSPEND`）时暂停蓝牙监听与 `GattSession` 保持连接，忽略自动维护唤醒（`PBT_APMRESUMEAUTOMATIC`），仅在用户真正唤醒（`PBT_APMRESUMESUSPEND`）后恢复重连。
 - **Windows 快捷键录制兼容性修复**：避免中文输入法激活状态下拦截到 `0xE5`（`VK_PROCESSKEY`）干扰自定义按键录制。
 - **默认关闭日志记录**：macOS 与 Windows 均改为默认不自动写入运行日志，需要排查问题时可在菜单栏「日志 → 记录日志」中手动开启。
 - **版本发布与命名统一**：统一版本名称为「vRemoter 小卒优化版」，并修复 Release 工作流按标签自动同步版本号与打包输出的问题。

@@ -87,6 +87,7 @@ public sealed partial class WinRtBleBridge : IDisposable
     {
         if (_isStarted) return;
         _isStarted = true;
+        _isSystemSleeping = false;
         _watcher.Start();
         if (_enableHidsFallback)
         {
@@ -100,9 +101,10 @@ public sealed partial class WinRtBleBridge : IDisposable
 
     public void PokeReconnect()
     {
-        if (!_isStarted || _isConnected) return;
+        if (!_isStarted || _isSystemSleeping || _isConnected) return;
         _ = Task.Run(async () =>
         {
+            if (!_isStarted || _isSystemSleeping || _isConnected) return;
             var candidates = _watcher.GetPairedCandidates();
             if (candidates.Count > 0)
             {
@@ -118,6 +120,8 @@ public sealed partial class WinRtBleBridge : IDisposable
     public void Stop()
     {
         _isStarted = false;
+        _isSystemSleeping = false;
+        CancelWakeReconnect();
         _watcher.Stop();
         StopKeepAliveTimer();
         CancelCloseTimeout();
@@ -210,14 +214,14 @@ public sealed partial class WinRtBleBridge : IDisposable
 
     private void OnCandidateFound(MatchedBleRemote candidate)
     {
-        if (!_isStarted) return;
+        if (!_isStarted || _isSystemSleeping) return;
         if (_connectedDeviceId == candidate.DeviceId && _isConnected) return;
         _ = Task.Run(() => ConnectAsync(candidate));
     }
 
     private void OnPairedCandidateFound(MatchedBleRemote candidate)
     {
-        if (!_isStarted || _isConnected) return;
+        if (!_isStarted || _isSystemSleeping || _isConnected) return;
         _ = Task.Run(() => ConnectAsync(candidate));
     }
 
@@ -225,6 +229,7 @@ public sealed partial class WinRtBleBridge : IDisposable
     {
         try
         {
+            if (!_isStarted || _isSystemSleeping) return;
             _ = BleHidsDriverTakeover.EnsureHidBthLeRestored(
                 ChromecastHidBridge.VendorId,
                 ChromecastHidBridge.ProductId,
@@ -232,11 +237,12 @@ public sealed partial class WinRtBleBridge : IDisposable
                 _logTag,
                 out bool repairedDriver);
 
+            if (!_isStarted || _isSystemSleeping) return;
             PokeReconnect();
             if (repairedDriver)
             {
                 await Task.Delay(2500);
-                if (_isStarted && !_isConnected)
+                if (_isStarted && !_isSystemSleeping && !_isConnected)
                 {
                     _ = await BleHidsDriverTakeover.TryCycleBluetoothRadioAsync(_logTag, force: true);
                     PokeReconnect();
@@ -251,7 +257,7 @@ public sealed partial class WinRtBleBridge : IDisposable
 
     private async Task TryConnectBySavedAddressAsync(ulong address)
     {
-        if (!_isStarted || _isConnected || address == 0) return;
+        if (!_isStarted || _isSystemSleeping || _isConnected || address == 0) return;
         try
         {
             var bleDevice = await BluetoothLEDevice.FromBluetoothAddressAsync(address);
@@ -279,13 +285,18 @@ public sealed partial class WinRtBleBridge : IDisposable
         await _gattLock.WaitAsync();
         try
         {
-            if (!_isStarted || (_connectedDeviceId == candidate.DeviceId && _isConnected)) return;
+            if (!_isStarted || _isSystemSleeping || (_connectedDeviceId == candidate.DeviceId && _isConnected)) return;
             DisconnectGattLocked();
 
             var bleDevice = await BluetoothLEDevice.FromIdAsync(candidate.DeviceId);
             if (bleDevice is null)
             {
                 LogService.Write($"[{_logTag}] FromIdAsync returned null for {candidate.Name}");
+                return;
+            }
+            if (!_isStarted || _isSystemSleeping)
+            {
+                try { bleDevice.Dispose(); } catch { }
                 return;
             }
 
@@ -351,9 +362,11 @@ public sealed partial class WinRtBleBridge : IDisposable
                 }
             }
 
-            if (_commandChar is null || _audioChar is null || _controlChar is null)
+            if (!_isStarted || _isSystemSleeping || _commandChar is null || _audioChar is null || _controlChar is null)
             {
-                LogService.Write($"[{_logTag}] incomplete ATVV characteristics");
+                LogService.Write(!_isStarted || _isSystemSleeping
+                    ? $"[{_logTag}] aborted connect due to sleep/stop"
+                    : $"[{_logTag}] incomplete ATVV characteristics");
                 DisconnectGattLocked();
                 return;
             }
@@ -419,8 +432,12 @@ public sealed partial class WinRtBleBridge : IDisposable
         try { _atvvService?.Dispose(); } catch { }
         _atvvService = null;
         CleanupHidsLocked();
-        try { _session?.Dispose(); } catch { }
-        _session = null;
+        if (_session is not null)
+        {
+            try { _session.MaintainConnection = false; } catch { }
+            try { _session.Dispose(); } catch { }
+            _session = null;
+        }
         if (_device is not null)
         {
             _device.ConnectionStatusChanged -= OnBleConnectionStatusChanged;

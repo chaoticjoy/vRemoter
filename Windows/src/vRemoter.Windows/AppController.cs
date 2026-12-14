@@ -36,6 +36,7 @@ public sealed class AppController : IDisposable
     private readonly ChromecastHidBridge _chromecastHid;
     private readonly WinRtBleBridge _x6Ble;
     private readonly WinRtBleBridge _chromecastBle;
+    private readonly SystemPowerMonitor _powerMonitor;
     private readonly TrayMenuController _tray;
     private readonly MainConsoleWindow _consoleWindow;
     private readonly UpdateWindow _updateWindow;
@@ -99,6 +100,7 @@ public sealed class AppController : IDisposable
         _chromecastHid = new ChromecastHidBridge(_mappingStore, _rawInput, _keyboardGuard, DispatchMappedAction);
         _x6Ble = new WinRtBleBridge("X6-Remote", "x6-ble.txt", "x6-voice", "X6-BLE", resetSessionOnConnect: true);
         _chromecastBle = new WinRtBleBridge("Chromecast Remote", "chromecast-ble.txt", "chromecast-voice", "CAST-BLE", resetSessionOnConnect: true, enableHidsFallback: true);
+        _powerMonitor = new SystemPowerMonitor();
 
         _tray = new TrayMenuController();
         _consoleWindow = new MainConsoleWindow(_vm, _mappingStore, _focusStore, _focusCoordinator);
@@ -119,6 +121,7 @@ public sealed class AppController : IDisposable
         _x6Ble.Start();
         _chromecastHid.Start();
         _chromecastBle.Start();
+        _powerMonitor.Start();
         _audioPipe.Start();
 
         _statusPollTimer.Change(TimeSpan.Zero, TimeSpan.FromSeconds(2));
@@ -229,6 +232,17 @@ public sealed class AppController : IDisposable
         };
         _session.OnStateChanged += _ => UpdateStatus();
         _captureMonitor.SnapshotChanged += _ => UpdateStatus();
+
+        _powerMonitor.Suspending += () =>
+        {
+            _x6Ble.OnSystemSuspending();
+            _chromecastBle.OnSystemSuspending();
+        };
+        _powerMonitor.Resumed += () =>
+        {
+            _x6Ble.OnSystemResumed();
+            _chromecastBle.OnSystemResumed();
+        };
     }
 
     private void WireBleEvents(WinRtBleBridge bridge, VoiceRemoteId remote, bool supportsHoldGesture)
@@ -376,6 +390,7 @@ public sealed class AppController : IDisposable
         _rawInput.Dispose();
         _focusCoordinator.Dispose();
         _session.Stop();
+        _powerMonitor.Dispose();
         _x6Ble.Dispose();
         _chromecastBle.Dispose();
         _audioPipe.Dispose();
