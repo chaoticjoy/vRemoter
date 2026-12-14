@@ -7,7 +7,8 @@ namespace vRemoter.Windows.Audio;
 
 /// <summary>
 /// Captures the PC physical microphone via WASAPI, mixes with remote ATVV PCM,
-/// and streams continuously to the virtual audio cable input endpoint.
+/// and streams to the virtual audio cable input endpoint on demand while a
+/// voice session is active so Windows can idle-sleep normally between sessions.
 /// </summary>
 public sealed class WasapiAudioPipe : IDisposable, IMMNotificationClient
 {
@@ -57,6 +58,7 @@ public sealed class WasapiAudioPipe : IDisposable, IMMNotificationClient
     public void RefreshEndpoints()
     {
         var route = VirtualAudioDetector.DetectRoute(AppStorage.Shared.PreferredVirtualAudioDevice);
+        bool shouldCapture;
         lock (_sync)
         {
             if (_disposed) return;
@@ -66,17 +68,29 @@ public sealed class WasapiAudioPipe : IDisposable, IMMNotificationClient
                 _currentRoute = route;
                 if (route is not null)
                 {
-                    StartRenderLocked(route);
+                    if (_mixActive)
+                    {
+                        StartRenderLocked(route);
+                    }
+                    else
+                    {
+                        LogService.Write($"[AUDIO] WASAPI render route ready (on-demand): {route.RenderFriendlyName} (48kHz stereo)");
+                    }
                 }
                 else
                 {
                     LogService.Write("[AUDIO] Virtual audio cable not found (VB-Cable not installed yet)");
                 }
             }
+            else if (route is not null && _mixActive && _renderOut is null)
+            {
+                StartRenderLocked(route);
+            }
+            shouldCapture = _mixActive && _pcInputEnabled;
         }
         VirtualRouteAvailabilityChanged?.Invoke(route);
 
-        if (_pcInputEnabled)
+        if (shouldCapture)
         {
             EnsurePcCaptureStarted();
         }
@@ -88,12 +102,37 @@ public sealed class WasapiAudioPipe : IDisposable, IMMNotificationClient
     public void SetRemoteActive(bool active)
     {
         bool changed;
+        bool shouldCapture;
         lock (_sync)
         {
+            if (_disposed) return;
             changed = _mixActive != active;
             _mixActive = active;
             _mixer.SetMixActive(active);
+            if (active)
+            {
+                if (_currentRoute is not null && _renderOut is null)
+                {
+                    StartRenderLocked(_currentRoute);
+                }
+            }
+            else
+            {
+                StopRenderLocked();
+                StopPcCaptureLocked();
+            }
+            shouldCapture = active && _pcInputEnabled;
         }
+
+        if (shouldCapture)
+        {
+            EnsurePcCaptureStarted();
+        }
+        else if (!active)
+        {
+            PcLevelUpdated?.Invoke(-120);
+        }
+
         if (!changed) return;
 
         LogService.Write(active
@@ -124,7 +163,10 @@ public sealed class WasapiAudioPipe : IDisposable, IMMNotificationClient
         {
             if (pcEnabled)
             {
-                EnsurePcCaptureStarted();
+                if (active)
+                {
+                    EnsurePcCaptureStarted();
+                }
             }
             else
             {
@@ -165,13 +207,14 @@ public sealed class WasapiAudioPipe : IDisposable, IMMNotificationClient
         try { _renderOut.Stop(); } catch { }
         try { _renderOut.Dispose(); } catch { }
         _renderOut = null;
+        LogService.Write("[AUDIO] WASAPI render stopped");
     }
 
     private void EnsurePcCaptureStarted()
     {
         lock (_sync)
         {
-            if (_disposed || _pcCapture is not null) return;
+            if (_disposed || _pcCapture is not null || !_mixActive || !_pcInputEnabled) return;
             try
             {
                 var micDevice = FindPhysicalMicrophone();
@@ -224,6 +267,13 @@ public sealed class WasapiAudioPipe : IDisposable, IMMNotificationClient
     private void OnPcDataAvailable(object? sender, WaveInEventArgs e)
     {
         if (e.BytesRecorded <= 0 || sender is not WasapiCapture cap) return;
+        bool active;
+        lock (_sync)
+        {
+            active = !_disposed && _mixActive && _pcInputEnabled;
+        }
+        if (!active) return;
+
         float[] mono = ExtractMonoFloats(e.Buffer, e.BytesRecorded, cap.WaveFormat);
         if (mono.Length == 0) return;
 
@@ -303,6 +353,7 @@ public sealed class WasapiAudioPipe : IDisposable, IMMNotificationClient
         try { _pcCapture.StopRecording(); } catch { }
         try { _pcCapture.Dispose(); } catch { }
         _pcCapture = null;
+        LogService.Write("[AUDIO] PC microphone capture stopped");
     }
 
     public void OnDeviceStateChanged(string deviceId, DeviceState newState) => ScheduleTopologyRefresh();
@@ -310,7 +361,12 @@ public sealed class WasapiAudioPipe : IDisposable, IMMNotificationClient
     public void OnDeviceRemoved(string deviceId) => ScheduleTopologyRefresh();
     public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
     {
-        if (flow == DataFlow.Capture && _pcInputEnabled)
+        bool shouldRestart;
+        lock (_sync)
+        {
+            shouldRestart = !_disposed && flow == DataFlow.Capture && _pcInputEnabled && _mixActive;
+        }
+        if (shouldRestart)
         {
             _ = Task.Run(() =>
             {
