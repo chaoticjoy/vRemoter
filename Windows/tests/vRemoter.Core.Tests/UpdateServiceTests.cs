@@ -7,6 +7,14 @@ namespace vRemoter.Core.Tests;
 public sealed class UpdateServiceTests
 {
     [Fact]
+    public void DefaultReleasesUrlPointsToXiaozuForkRepo()
+    {
+        Assert.Equal(
+            "https://api.github.com/repos/chaoticjoy/vRemoter/releases",
+            GitHubUpdateService.DefaultReleasesUrl);
+    }
+
+    [Fact]
     public void SemanticVersionComparisonHandlesPrereleaseAndPadding()
     {
         Assert.True(new AppVersion("v1.4.0") > new AppVersion("1.3.9"));
@@ -28,7 +36,7 @@ public sealed class UpdateServiceTests
                 "tag_name": "v1.5.0",
                 "name": "vRemoter 1.5.0",
                 "body": "Windows and macOS dual release",
-                "html_url": "https://github.com/ccc333cn/vRemoter/releases/tag/v1.5.0",
+                "html_url": "https://github.com/chaoticjoy/vRemoter/releases/tag/v1.5.0",
                 "draft": false,
                 "prerelease": false,
                 "assets": [

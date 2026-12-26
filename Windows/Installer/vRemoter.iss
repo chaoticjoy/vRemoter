@@ -8,7 +8,7 @@ AppName=vRemoter 小卒优化版
 AppVersion={#MyAppVersion}
 AppVerName=vRemoter 小卒优化版 {#MyAppVersion}
 AppPublisher=ccc333cn
-AppPublisherURL=https://github.com/ccc333cn/vRemoter
+AppPublisherURL=https://github.com/chaoticjoy/vRemoter
 DefaultDirName={localappdata}\Programs\vRemoter
 DefaultGroupName=vRemoter
 DisableProgramGroupPage=yes
@@ -41,5 +41,5 @@ Name: "{group}\vRemoter"; Filename: "{app}\vRemoter.exe"
 Name: "{autodesktop}\vRemoter"; Filename: "{app}\vRemoter.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\vRemoter.exe"; Description: "{cm:LaunchProgram,vRemoter}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\vRemoter.exe"; Description: "{cm:LaunchProgram,vRemoter}"; Flags: nowait postinstall skipifsilent runascurrentuser shellexec
 

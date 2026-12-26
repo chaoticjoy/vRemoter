@@ -63,7 +63,9 @@ public sealed class UpdateIntegrityException : Exception
 
 public sealed class GitHubUpdateService
 {
-    public const string DefaultReleasesUrl = "https://api.github.com/repos/ccc333cn/vRemoter/releases";
+    public const string DefaultReleasesUrl = "https://api.github.com/repos/chaoticjoy/vRemoter/releases";
+    private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(5);
 
     private readonly Uri _releasesUri;
     private readonly string _currentVersion;
@@ -75,7 +77,7 @@ public sealed class GitHubUpdateService
         string? envOverride = Environment.GetEnvironmentVariable("VREMOTER_RELEASES_URL");
         string effective = !string.IsNullOrWhiteSpace(envOverride) ? envOverride : configuredUrl;
         _releasesUri = new Uri(effective, UriKind.Absolute);
-        _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        _http = httpClient ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     public async Task<UpdateCheckResult> CheckForUpdateAsync(CancellationToken ct = default)
@@ -87,17 +89,20 @@ public sealed class GitHubUpdateService
         }
         else
         {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(CheckTimeout);
+
             using var req = new HttpRequestMessage(HttpMethod.Get, _releasesUri);
             req.Headers.Accept.ParseAdd("application/json");
             req.Headers.UserAgent.ParseAdd($"vRemoter/{_currentVersion}");
 
-            using var resp = await _http.SendAsync(req, ct);
+            using var resp = await _http.SendAsync(req, timeoutCts.Token);
             if (resp.StatusCode == HttpStatusCode.NotFound)
             {
                 throw new UpdateSourceUnavailableException();
             }
             resp.EnsureSuccessStatusCode();
-            json = await resp.Content.ReadAsStringAsync(ct);
+            json = await resp.Content.ReadAsStringAsync(timeoutCts.Token);
         }
 
         var releases = JsonSerializer.Deserialize<List<GitHubRelease>>(json) ?? [];
@@ -130,17 +135,20 @@ public sealed class GitHubUpdateService
         string destPath = Path.Combine(targetDir, asset.Name);
         string tempPath = destPath + ".download";
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(DownloadTimeout);
+
         using var req = new HttpRequestMessage(HttpMethod.Get, asset.BrowserDownloadUrl);
         req.Headers.Accept.ParseAdd("application/octet-stream");
         req.Headers.UserAgent.ParseAdd($"vRemoter/{_currentVersion}");
 
-        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
         resp.EnsureSuccessStatusCode();
 
-        await using (var remoteStream = await resp.Content.ReadAsStreamAsync(ct))
+        await using (var remoteStream = await resp.Content.ReadAsStreamAsync(timeoutCts.Token))
         await using (var fileStream = File.Create(tempPath))
         {
-            await remoteStream.CopyToAsync(fileStream, ct);
+            await remoteStream.CopyToAsync(fileStream, timeoutCts.Token);
         }
 
         if (File.Exists(destPath)) File.Delete(destPath);
